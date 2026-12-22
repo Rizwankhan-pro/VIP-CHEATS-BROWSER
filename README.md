@@ -1,23 +1,12 @@
-# VIP CHEATS BROWSER
+# VIP Cheats Browser v2.0
 
-A starter Android WebView browser project with:
-- Google search / URL navigation
-- Home screen with VIP CHEATS branding
-- BYPASS ACTIVATE home card (visual placeholder)
-- Persistent bookmarks saved locally
-- Bookmark button in the bottom toolbar on every page
-- Basic tab switcher
-- GitHub Actions debug APK build
+Stylish Android browser project with:
+- **Fixed `GradientDrawable` import** (fixes the GitHub Actions build error).
+- **Direct HTTP/HTTPS Link Mode**: Type any `https://` or `http://` link directly into the URL bar (bare domains auto-prefix `https://`).
+- **Stylish Dark Neon UI**: Gradient header, rounded Bypass Activate card, `CONTINUE BOOKMARK TO BYPASS ACTIVATE ⚡` pill button, and quick-access row.
+- **GitHub Actions workflow** ready to build `app-debug.apk`.
 
-## Build APK on GitHub
-1. Create a new GitHub repository.
-2. Upload all files and folders from this project.
-3. Push to `main` (or `master`).
-4. Open **Actions** and select **Build VIP CHEATS BROWSER APK**.
-5. Wait for the workflow to finish.
-6. Open the workflow run and download artifact `VIP-CHEATS-BROWSER-APK`.
-
-## Important
-The BYPASS ACTIVATE card is currently a safe visual placeholder. It does not inject or execute remote JavaScript into websites. Add only reviewed, authorized functionality in a later version.
-
-This is a starter project, not a full Chrome replacement. Features such as download handling, incognito mode, richer tab lifecycle, and browser security controls can be added in later iterations.
+## How to Build APK
+1. Extract this ZIP and upload all files to your GitHub repository.
+2. Go to the **Actions** tab on GitHub.
+3. Wait for **Build Android APK** to finish and download `VIP-Cheats-Browser-Debug` APK.
