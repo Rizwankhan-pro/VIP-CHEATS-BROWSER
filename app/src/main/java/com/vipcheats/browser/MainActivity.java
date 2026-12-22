@@ -1,241 +1,503 @@
 package com.vipcheats.browser;
 
-import android.app.*;
-import android.os.Bundle;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.view.*;
-import android.view.inputmethod.EditorInfo;
-import android.webkit.*;
-import android.widget.*;
-import android.content.*;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.util.*;
 import android.graphics.drawable.GradientDrawable;
-
+import android.os.Bundle;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
-    private LinearLayout root, toolbar, bottom;
-    private EditText address;
-    private FrameLayout pageFrame;
-    private final ArrayList<WebView> tabs = new ArrayList<>();
-    private int currentTab = 0;
-    private final ArrayList<String[]> bookmarks = new ArrayList<>();
-    private android.content.SharedPreferences prefs;
-    private final int BG = Color.rgb(15, 17, 27);
-    private final int PANEL = Color.rgb(32, 35, 51);
-    private final int PURPLE = Color.rgb(190, 130, 255);
 
-    @Override public void onCreate(Bundle b) {
-        super.onCreate(b);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
-        prefs = getSharedPreferences("vip_browser", MODE_PRIVATE);
-        loadBookmarks();
-        buildUi();
-        addTab(true);
-    }
+    private static final String PREFS_NAME = "vip_cheats_prefs";
+    private static final String KEY_BOOKMARK_URL = "bookmark_url";
+    private static final String HOME_URL = "https://vip.local/";
 
-    private TextView label(String s, int size, int color) {
-        TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(size); t.setTextColor(color);
-        t.setGravity(Gravity.CENTER); t.setTypeface(null, Typeface.BOLD);
-        return t;
-    }
+    private EditText urlBar;
+    private WebView webView;
+    private ScrollView homeDashboard;
+    private ProgressBar progressBar;
+    private TextView statusLabel;
+    private SharedPreferences prefs;
 
-    private GradientDrawable shape(int color, int radius) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color); d.setCornerRadius(radius); return d;
-    }
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-    private void buildUi() {
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG); setContentView(root);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setStatusBarColor(Color.parseColor("#0B0B14"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0B0B14"));
 
-        LinearLayout brand = new LinearLayout(this);
-        brand.setPadding(16, 12, 16, 8); brand.setGravity(Gravity.CENTER_VERTICAL);
-        TextView logo = label("✦  VIP CHEATS BROWSER", 18, Color.WHITE);
-        logo.setGravity(Gravity.CENTER_VERTICAL); brand.addView(logo,
-            new LinearLayout.LayoutParams(0, -2, 1));
-        TextView menu = label("⋮", 28, PURPLE);
-        menu.setOnClickListener(v -> showMenu());
-        brand.addView(menu, new LinearLayout.LayoutParams(42, 42));
-        root.addView(brand);
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 
-        LinearLayout searchRow = new LinearLayout(this);
-        searchRow.setPadding(12, 4, 12, 10); searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        address = new EditText(this); address.setSingleLine(true);
-        address.setTextColor(Color.WHITE); address.setHintTextColor(Color.LTGRAY);
-        address.setHint("Search or enter website");
-        address.setTextSize(14); address.setPadding(14, 0, 10, 0);
-        address.setBackground(shape(PANEL, 28));
-        address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        searchRow.addView(address, new LinearLayout.LayoutParams(0, 48, 1));
-        TextView go = label("GO", 13, Color.WHITE);
-        go.setBackground(shape(Color.rgb(116, 65, 175), 24));
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(54, 44);
-        gp.leftMargin = 8; searchRow.addView(go, gp);
-        go.setOnClickListener(v -> navigate(address.getText().toString()));
-        address.setOnEditorActionListener((v, action, event) -> {
-            if (action == EditorInfo.IME_ACTION_GO ||
-                (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
-                navigate(address.getText().toString()); return true;
-            } return false;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#0B0B14"));
+        root.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        // --- 1. Top Header Bar ---
+        LinearLayout headerBar = new LinearLayout(this);
+        headerBar.setOrientation(LinearLayout.HORIZONTAL);
+        headerBar.setGravity(Gravity.CENTER_VERTICAL);
+        headerBar.setPadding(dp(12), dp(12), dp(12), dp(8));
+
+        TextView backBtn = createIconButton("←", "#1C1C2E", "#FFFFFF", dp(36));
+        backBtn.setOnClickListener(v -> {
+            if (webView.getVisibility() == View.VISIBLE && webView.canGoBack()) {
+                webView.goBack();
+            } else {
+                showHome();
+            }
         });
-        root.addView(searchRow);
+        headerBar.addView(backBtn);
 
-        pageFrame = new FrameLayout(this);
-        root.addView(pageFrame, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView title = new TextView(this);
+        title.setText("VIP CHEATS BROWSER ⚡");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        );
+        titleParams.setMargins(dp(10), 0, dp(6), 0);
+        title.setLayoutParams(titleParams);
+        headerBar.addView(title);
 
-        bottom = new LinearLayout(this);
-        bottom.setGravity(Gravity.CENTER); bottom.setPadding(4, 6, 4, 6);
-        bottom.setBackgroundColor(Color.rgb(24, 26, 39));
-        root.addView(bottom, new LinearLayout.LayoutParams(-1, 56));
-        addBottomButton("⌂", "Home", () -> showHome());
-        addBottomButton("‹", "Back", () -> { if (web()!=null && web().canGoBack()) web().goBack(); });
-        addBottomButton("↻", "Reload", () -> { if(web()!=null) web().reload(); });
-        addBottomButton("☆", "Bookmark", () -> saveCurrentBookmark());
-        addBottomButton("▢", "Tabs", () -> showTabs());
-    }
+        TextView refreshBtn = createIconButton("↻", "#1C1C2E", "#FFFFFF", dp(36));
+        refreshBtn.setOnClickListener(v -> {
+            if (webView.getVisibility() == View.VISIBLE) {
+                webView.reload();
+            } else {
+                showHome();
+            }
+        });
+        headerBar.addView(refreshBtn);
 
-    private void addBottomButton(String symbol, String name, Runnable action) {
-        LinearLayout item = new LinearLayout(this); item.setOrientation(LinearLayout.VERTICAL);
-        item.setGravity(Gravity.CENTER); TextView a = label(symbol, 22, PURPLE);
-        TextView b = label(name, 10, Color.LTGRAY);
-        item.addView(a); item.addView(b);
-        item.setOnClickListener(v -> action.run());
-        bottom.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
-    }
+        TextView bookmarkBtn = createIconButton("★", "#1C1C2E", "#FFD54F", dp(36));
+        LinearLayout.LayoutParams bmParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+        bmParams.setMargins(dp(6), 0, 0, 0);
+        bookmarkBtn.setLayoutParams(bmParams);
+        bookmarkBtn.setOnClickListener(v -> showSaveBookmarkDialog());
+        headerBar.addView(bookmarkBtn);
 
-    private WebView web() { return tabs.size() > currentTab ? tabs.get(currentTab) : null; }
+        root.addView(headerBar);
 
-    private void addTab(boolean home) {
-        WebView w = new WebView(this);
-        w.setBackgroundColor(Color.WHITE);
-        WebSettings s = w.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setSafeBrowsingEnabled(true);
-        w.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                String u = req.getUrl().toString();
-                if (u.startsWith("http://") || u.startsWith("https://")) return false;
-                try { startActivity(new Intent(Intent.ACTION_VIEW, req.getUrl())); }
-                catch(Exception ignored) {}
+        // --- 2. Stylish URL Bar (Direct http/https) ---
+        LinearLayout urlContainer = new LinearLayout(this);
+        urlContainer.setOrientation(LinearLayout.HORIZONTAL);
+        urlContainer.setGravity(Gravity.CENTER_VERTICAL);
+        urlContainer.setPadding(dp(10), dp(4), dp(6), dp(4));
+        urlContainer.setBackground(createBorderedShape("#151526", "#6B4EFF", dp(16), dp(1)));
+        LinearLayout.LayoutParams urlContParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        );
+        urlContParams.setMargins(dp(12), dp(2), dp(12), dp(8));
+        urlContainer.setLayoutParams(urlContParams);
+
+        TextView shieldIcon = new TextView(this);
+        shieldIcon.setText("🔒 ");
+        shieldIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        urlContainer.addView(shieldIcon);
+
+        urlBar = new EditText(this);
+        urlBar.setHint("https:// or http:// link...");
+        urlBar.setHintTextColor(Color.parseColor("#7A7A9A"));
+        urlBar.setTextColor(Color.WHITE);
+        urlBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        urlBar.setSingleLine(true);
+        urlBar.setBackgroundColor(Color.TRANSPARENT);
+        urlBar.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+        urlBar.setImeOptions(EditorInfo.IME_ACTION_GO);
+        urlBar.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ));
+        urlBar.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO ||
+                    (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                loadDirectLink(urlBar.getText().toString());
                 return true;
             }
-            @Override public void onPageFinished(WebView view, String url) {
-                if (view == web()) address.setText(url.equals("about:blank") ? "" : url);
-            }
+            return false;
         });
-        tabs.add(w); currentTab = tabs.size()-1;
-        pageFrame.removeAllViews();
-        pageFrame.addView(w, new FrameLayout.LayoutParams(-1,-1));
-        if (home) showHome(); else w.loadUrl("about:blank");
-        updateTabCount();
+        urlContainer.addView(urlBar);
+
+        Button goBtn = new Button(this);
+        goBtn.setText("GO");
+        goBtn.setTextColor(Color.WHITE);
+        goBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        goBtn.setTypeface(null, Typeface.BOLD);
+        goBtn.setAllCaps(true);
+        goBtn.setBackground(createGradientShape("#2563EB", "#4F46E5", dp(12)));
+        LinearLayout.LayoutParams goParams = new LinearLayout.LayoutParams(dp(56), dp(34));
+        goParams.setMargins(dp(6), 0, 0, 0);
+        goBtn.setLayoutParams(goParams);
+        goBtn.setOnClickListener(v -> loadDirectLink(urlBar.getText().toString()));
+        urlContainer.addView(goBtn);
+
+        root.addView(urlContainer);
+
+        // --- 3. Pill Button: CONTINUE BOOKMARK TO BYPASS ACTIVATE ---
+        Button continueBtn = new Button(this);
+        continueBtn.setText("CONTINUE BOOKMARK TO BYPASS ACTIVATE ⚡");
+        continueBtn.setTextColor(Color.WHITE);
+        continueBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        continueBtn.setTypeface(null, Typeface.BOLD);
+        continueBtn.setBackground(createBorderedGradientShape("#1D4ED8", "#3B82F6", "#FACC15", dp(22), dp(1)));
+        LinearLayout.LayoutParams contBtnParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+        );
+        contBtnParams.setMargins(dp(16), dp(2), dp(16), dp(8));
+        continueBtn.setLayoutParams(contBtnParams);
+        continueBtn.setOnClickListener(v -> openSavedBookmark());
+        root.addView(continueBtn);
+
+        // Progress bar
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setVisibility(View.GONE);
+        root.addView(progressBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3)
+        ));
+
+        // --- 4. Content Container (Home Dashboard + WebView) ---
+        FrameLayout contentFrame = new FrameLayout(this);
+        contentFrame.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ));
+
+        homeDashboard = buildHomeDashboard();
+        contentFrame.addView(homeDashboard);
+
+        webView = new WebView(this);
+        webView.setVisibility(View.GONE);
+        setupWebView(webView);
+        contentFrame.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        root.addView(contentFrame);
+
+        // --- 5. Bottom Status Bar ---
+        statusLabel = new TextView(this);
+        statusLabel.setText("VIP Cheats Browser • Direct HTTP/HTTPS Mode");
+        statusLabel.setTextColor(Color.parseColor("#8E8EA8"));
+        statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        statusLabel.setGravity(Gravity.CENTER);
+        statusLabel.setPadding(dp(8), dp(6), dp(8), dp(6));
+        statusLabel.setBackgroundColor(Color.parseColor("#08080F"));
+        root.addView(statusLabel);
+
+        setContentView(root);
+        urlBar.setText(HOME_URL);
     }
 
-    private void updateTabCount() { /* tab count is shown in the tab switcher */ }
+    private ScrollView buildHomeDashboard() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#0B0B14"));
 
-    private void navigate(String raw) {
-        String q = raw.trim(); if (q.isEmpty()) return;
-        if (!q.matches("(?i)^https?://.*")) {
-            if (q.contains(" ") || !q.contains(".")) q = "https://www.google.com/search?q=" + android.net.Uri.encode(q);
-            else q = "https://" + q;
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setGravity(Gravity.CENTER_HORIZONTAL);
+        container.setPadding(dp(18), dp(24), dp(18), dp(24));
+
+        // Rounded Dark Card
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(20), dp(28), dp(20), dp(28));
+        card.setBackground(createBorderedShape("#121222", "#262642", dp(24), dp(1)));
+        card.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        TextView logoText = new TextView(this);
+        logoText.setText("VIP CHEATS");
+        logoText.setTextColor(Color.WHITE);
+        logoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        logoText.setTypeface(null, Typeface.BOLD);
+        card.addView(logoText);
+
+        TextView subLogo = new TextView(this);
+        subLogo.setText("PREMIUM BROWSER");
+        subLogo.setTextColor(Color.parseColor("#8B7BFF"));
+        subLogo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subLogo.setLetterSpacing(0.2f);
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        subParams.setMargins(0, dp(2), 0, dp(22));
+        subLogo.setLayoutParams(subParams);
+        card.addView(subLogo);
+
+        // Purple-Pink Gradient Bypass Activate Card Button
+        LinearLayout bypassCard = new LinearLayout(this);
+        bypassCard.setOrientation(LinearLayout.VERTICAL);
+        bypassCard.setGravity(Gravity.CENTER);
+        bypassCard.setPadding(dp(18), dp(22), dp(18), dp(22));
+        bypassCard.setBackground(createGradientShape("#7E22CE", "#D946EF", dp(20)));
+        bypassCard.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        bypassCard.setOnClickListener(v -> openSavedBookmark());
+
+        TextView bypassTitle = new TextView(this);
+        bypassTitle.setText("⚡ BYPASS ACTIVATE");
+        bypassTitle.setTextColor(Color.WHITE);
+        bypassTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        bypassTitle.setTypeface(null, Typeface.BOLD);
+        bypassCard.addView(bypassTitle);
+
+        TextView bypassSub = new TextView(this);
+        bypassSub.setText("VIP Browser Feature");
+        bypassSub.setTextColor(Color.parseColor("#F3E8FF"));
+        bypassSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        LinearLayout.LayoutParams bsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        bsParams.setMargins(0, dp(6), 0, dp(8));
+        bypassSub.setLayoutParams(bsParams);
+        bypassCard.addView(bypassSub);
+
+        TextView bypassNote = new TextView(this);
+        bypassNote.setText("Direct link mode enabled • Tap to open saved bookmark");
+        bypassNote.setTextColor(Color.parseColor("#FAF5FF"));
+        bypassNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bypassNote.setGravity(Gravity.CENTER);
+        bypassCard.addView(bypassNote);
+
+        card.addView(bypassCard);
+
+        // Quick Access Section
+        TextView quickTitle = new TextView(this);
+        quickTitle.setText("Quick access");
+        quickTitle.setTextColor(Color.WHITE);
+        quickTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        quickTitle.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams qtParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        qtParams.setMargins(0, dp(26), 0, dp(6));
+        quickTitle.setLayoutParams(qtParams);
+        card.addView(quickTitle);
+
+        TextView quickDesc = new TextView(this);
+        quickDesc.setText("Enter any direct https:// or http:// link above, or save your bookmark below.");
+        quickDesc.setTextColor(Color.parseColor("#A1A1B5"));
+        quickDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        LinearLayout.LayoutParams qdParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        qdParams.setMargins(0, 0, 0, dp(16));
+        quickDesc.setLayoutParams(qdParams);
+        card.addView(quickDesc);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        Button googleBtn = new Button(this);
+        googleBtn.setText("🔍 Google Search");
+        googleBtn.setTextColor(Color.WHITE);
+        googleBtn.setAllCaps(false);
+        googleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        googleBtn.setBackground(createGradientShape("#6D28D9", "#8B5CF6", dp(16)));
+        LinearLayout.LayoutParams gbParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        gbParams.setMargins(0, 0, dp(8), 0);
+        googleBtn.setLayoutParams(gbParams);
+        googleBtn.setOnClickListener(v -> loadDirectLink("https://www.google.com/"));
+        actionRow.addView(googleBtn);
+
+        Button directBtn = new Button(this);
+        directBtn.setText("🔗 Direct Link");
+        directBtn.setTextColor(Color.WHITE);
+        directBtn.setAllCaps(false);
+        directBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        directBtn.setBackground(createBorderedShape("#1C1C30", "#3B3B5C", dp(16), dp(1)));
+        LinearLayout.LayoutParams dbParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        dbParams.setMargins(dp(8), 0, 0, 0);
+        directBtn.setLayoutParams(dbParams);
+        directBtn.setOnClickListener(v -> showSaveBookmarkDialog());
+        actionRow.addView(directBtn);
+
+        card.addView(actionRow);
+        container.addView(card);
+        scroll.addView(container);
+        return scroll;
+    }
+
+    private void setupWebView(WebView wv) {
+        WebSettings settings = wv.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+
+        wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                urlBar.setText(url);
+                statusLabel.setText("Loaded: " + url);
+            }
+        });
+
+        wv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (newProgress < 100) {
+                    progressBar.setVisibility(View.VISIBLE);
+                    progressBar.setProgress(newProgress);
+                } else {
+                    progressBar.setVisibility(View.GONE);
+                }
+            }
+        });
+    }
+
+    /**
+     * Direct Link Loader: strictly handles https:// and http:// links cleanly.
+     */
+    private void loadDirectLink(String rawInput) {
+        String input = rawInput.trim();
+        if (input.isEmpty()) {
+            Toast.makeText(this, "Enter https:// or http:// link", Toast.LENGTH_SHORT).show();
+            return;
         }
-        web().loadUrl(q);
+        if (input.equalsIgnoreCase(HOME_URL)) {
+            showHome();
+            return;
+        }
+
+        String targetUrl;
+        if (input.startsWith("https://") || input.startsWith("http://")) {
+            targetUrl = input;
+        } else {
+            // Treat bare domains as https:// directly
+            targetUrl = "https://" + input;
+        }
+
+        homeDashboard.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
+        urlBar.setText(targetUrl);
+        webView.loadUrl(targetUrl);
     }
 
     private void showHome() {
-        String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
-          "<body style='margin:0;background:#10121d;color:white;font-family:Arial;padding:22px'>" +
-          "<div style='text-align:center;margin:30px 0 22px'><div style='font-size:26px;font-weight:bold'>VIP CHEATS</div>" +
-          "<div style='color:#b98aff;letter-spacing:3px;font-size:12px'>BROWSER</div></div>" +
-          "<div style='background:linear-gradient(120deg,#542b83,#b34e9c);padding:22px;border-radius:18px;text-align:center'>" +
-          "<div style='font-size:22px;font-weight:bold'>⚡ BYPASS ACTIVATE</div>" +
-          "<div style='font-size:12px;margin-top:8px;color:#f1ddff'>VIP Browser Feature</div>" +
-          "<div style='font-size:11px;margin-top:14px;color:#fff'>Activation is limited to verified, authorized features.</div></div>" +
-          "<h3 style='margin-top:30px'>Quick access</h3><p style='color:#b9b9c9'>Use the bookmark button below to save any page.</p>" +
-          "<button onclick=\"location.href='https://www.google.com'\" style='padding:12px 18px;border:0;border-radius:20px;background:#7544aa;color:white'>Google Search</button>" +
-          "</body></html>";
-        web().loadDataWithBaseURL("https://vip.local/", html, "text/html", "UTF-8", null);
-        address.setText("");
+        webView.setVisibility(View.GONE);
+        homeDashboard.setVisibility(View.VISIBLE);
+        urlBar.setText(HOME_URL);
+        statusLabel.setText("VIP Cheats Browser • Home");
     }
 
-    private void saveCurrentBookmark() {
-        WebView w = web(); if (w == null) return;
-        String url = w.getUrl(); String title = w.getTitle();
-        if (url == null || url.startsWith("about:") || url.startsWith("data:") || url.contains("vip.local")) {
-            Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show(); return;
+    private void openSavedBookmark() {
+        String saved = prefs.getString(KEY_BOOKMARK_URL, "https://www.google.com/");
+        loadDirectLink(saved);
+    }
+
+    private void showSaveBookmarkDialog() {
+        EditText input = new EditText(this);
+        input.setHint("https://example.com");
+        String current = prefs.getString(KEY_BOOKMARK_URL, "https://www.google.com/");
+        input.setText(current);
+        input.setSingleLine(true);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Save Direct Link Bookmark")
+                .setMessage("Enter the https:// or http:// URL for the Bypass Activate button:")
+                .setView(input)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String url = input.getText().toString().trim();
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                        url = "https://" + url;
+                    }
+                    prefs.edit().putString(KEY_BOOKMARK_URL, url).apply();
+                    Toast.makeText(this, "Bookmark saved!", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private TextView createIconButton(String symbol, String bgHex, String textHex, int sizePx) {
+        TextView tv = new TextView(this);
+        tv.setText(symbol);
+        tv.setTextColor(Color.parseColor(textHex));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(createBorderedShape(bgHex, "#2C2C46", dp(10), dp(1)));
+        tv.setLayoutParams(new LinearLayout.LayoutParams(sizePx, sizePx));
+        return tv;
+    }
+
+    private GradientDrawable createGradientShape(String startHex, String endHex, int radiusPx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.parseColor(startHex), Color.parseColor(endHex)}
+        );
+        d.setCornerRadius(radiusPx);
+        return d;
+    }
+
+    private GradientDrawable createBorderedShape(String fillHex, String strokeHex, int radiusPx, int strokeWidth) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.parseColor(fillHex));
+        d.setCornerRadius(radiusPx);
+        d.setStroke(strokeWidth, Color.parseColor(strokeHex));
+        return d;
+    }
+
+    private GradientDrawable createBorderedGradientShape(String startHex, String endHex, String strokeHex, int radiusPx, int strokeWidth) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.parseColor(startHex), Color.parseColor(endHex)}
+        );
+        d.setCornerRadius(radiusPx);
+        d.setStroke(strokeWidth, Color.parseColor(strokeHex));
+        return d;
+    }
+
+    private int dp(int value) {
+        return (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()
+        );
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView.getVisibility() == View.VISIBLE && webView.canGoBack()) {
+            webView.goBack();
+        } else if (webView.getVisibility() == View.VISIBLE) {
+            showHome();
+        } else {
+            super.onBackPressed();
         }
-        if (title == null || title.trim().isEmpty()) title = url;
-        for (String[] b : bookmarks) if (b[1].equals(url)) {
-            Toast.makeText(this, "Already bookmarked", Toast.LENGTH_SHORT).show(); return;
-        }
-        bookmarks.add(new String[]{title, url}); persistBookmarks();
-        Toast.makeText(this, "Bookmark saved", Toast.LENGTH_SHORT).show();
-    }
-
-    private void loadBookmarks() {
-        try {
-            JSONArray a = new JSONArray(prefs.getString("bookmarks", "[]"));
-            for (int i=0;i<a.length();i++) {
-                JSONObject o = a.getJSONObject(i);
-                bookmarks.add(new String[]{o.optString("title"), o.optString("url")});
-            }
-        } catch(Exception ignored) {}
-    }
-
-    private void persistBookmarks() {
-        JSONArray a = new JSONArray();
-        try { for(String[] b:bookmarks) { JSONObject o=new JSONObject(); o.put("title",b[0]); o.put("url",b[1]); a.put(o); } }
-        catch(Exception ignored) {}
-        prefs.edit().putString("bookmarks", a.toString()).apply();
-    }
-
-    private void showBookmarks() {
-        if (bookmarks.isEmpty()) { new AlertDialog.Builder(this).setMessage("No bookmarks saved yet.")
-            .setPositiveButton("OK",null).show(); return; }
-        String[] names = new String[bookmarks.size()];
-        for(int i=0;i<names.length;i++) names[i]=bookmarks.get(i)[0];
-        new AlertDialog.Builder(this).setTitle("Saved Bookmarks").setItems(names,(d,which)->{
-            web().loadUrl(bookmarks.get(which)[1]);
-        }).setNegativeButton("Close",null).setNeutralButton("Manage", (d,w)->manageBookmarks()).show();
-    }
-
-    private void manageBookmarks() {
-        if (bookmarks.isEmpty()) return;
-        String[] names = new String[bookmarks.size()];
-        for(int i=0;i<names.length;i++) names[i]=bookmarks.get(i)[0] + "\n" + bookmarks.get(i)[1];
-        new AlertDialog.Builder(this).setTitle("Remove bookmark").setItems(names,(d,which)->{
-            bookmarks.remove(which); persistBookmarks(); Toast.makeText(this,"Bookmark removed",Toast.LENGTH_SHORT).show();
-        }).setNegativeButton("Close",null).show();
-    }
-
-    private void showTabs() {
-        String[] names = new String[tabs.size()+1];
-        for(int i=0;i<tabs.size();i++) names[i]="Tab "+(i+1)+(i==currentTab?"  • current":"");
-        names[tabs.size()]="＋ New tab";
-        new AlertDialog.Builder(this).setTitle("Open tabs").setItems(names,(d,which)->{
-            if(which==tabs.size()) addTab(true);
-            else { currentTab=which; pageFrame.removeAllViews(); pageFrame.addView(web(),new FrameLayout.LayoutParams(-1,-1)); }
-        }).setNegativeButton("Close",null).show();
-    }
-
-    private void showMenu() {
-        String[] items={"Bookmarks","New tab","Home","Close current tab"};
-        new AlertDialog.Builder(this).setTitle("VIP Browser Menu").setItems(items,(d,n)->{
-            if(n==0) showBookmarks(); else if(n==1) addTab(true); else if(n==2) showHome();
-            else if(tabs.size()>1) { tabs.remove(currentTab).destroy(); currentTab=Math.max(0,currentTab-1);
-                pageFrame.removeAllViews(); pageFrame.addView(web(),new FrameLayout.LayoutParams(-1,-1)); }
-            else showHome();
-        }).show();
-    }
-
-    @Override public void onBackPressed() {
-        if(web()!=null && web().canGoBack()) web().goBack(); else showHome();
     }
 }
